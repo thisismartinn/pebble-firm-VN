@@ -8,12 +8,8 @@
 1F438 frog
 1F644 face with rolling eyes
 1F643 upside-down face
-1F64D person frowning
-1F64E person with pouting face
-1F645 face with no good gesture
 1F646 face with ok gesture
 1F647 person bowing
-1F64B person raising hand
 1F649 hear-no-evil monkey
 1F64A speak-no-evil monkey
 1F31D full moon with face
@@ -57,5 +53,9 @@
 1F4A5 collision
 1F3E0 house
 1F3B6 musical notes
+1F64B person raising hand
+1F64D person frowning
+1F64E person with pouting face
+1F645 face with no good gesture
 [symbol]
 2615 hot beverage (coffee)
