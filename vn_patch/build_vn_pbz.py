@@ -223,11 +223,13 @@ def apply_large(sys_res, kind, j):
     return len(glyphs)
 
 
-def font_min_table_size(f):
-    """Tiered hash table floors for fast lookups:
-    - Gothic text fonts (n >= 300): >= 127 (near-stock ~20 B/miss)
-    - Emoji fonts (cp_bytes == 4, h in 14/18/24/28): >= 63 (~30 B/miss)
-    - Clock / small fonts: 1 (minimal overhead)"""
+def font_min_table_size(f, mode="tiered"):
+    """Hash table size floors:
+    - mode='tiered': Gothic text fonts (n >= 300) >= 127 (~20 B/miss),
+      emoji fonts (cp_bytes == 4, h in 14/18/24/28) >= 63 (~30 B/miss), others 1.
+    - mode='aggressive': 1 for all fonts (target_bucket_len=12, max space savings)."""
+    if mode == "aggressive":
+        return 1
     if f.cp_bytes == 4 and f.max_height in SIZES:
         return 63
     if len(f.glyphs) >= 300:
@@ -247,8 +249,8 @@ def collapse_emoji_wildcard(font):
     return False
 
 
-def compact_all_fonts(sys_res, skip_trim_map=None):
-    """Losslessly compact every unique PBF font in sys_res (dedup, tight bbox, tiered hash table).
+def compact_all_fonts(sys_res, skip_trim_map=None, mode="tiered"):
+    """Losslessly compact every unique PBF font in sys_res (dedup, tight bbox, hash table sizing).
     Returns (changed_1based_ids, bytes_saved)."""
     skip_trim_map = skip_trim_map or {}
     saved = 0
@@ -262,7 +264,7 @@ def compact_all_fonts(sys_res, skip_trim_map=None):
         if key in cache:
             out = cache[key]
         else:
-            f.compact(skip_trim=skip_trim_map.get(j, ()), min_table_size=font_min_table_size(f))
+            f.compact(skip_trim=skip_trim_map.get(j, ()), min_table_size=font_min_table_size(f, mode))
             out = f.serialize()
             if len(out) >= len(r):
                 out = r
@@ -294,6 +296,9 @@ def main():
     ap.add_argument("--no-large", action="store_true", help="do not add glyphs to the Gothic 09/36/36 bold fonts")
     ap.add_argument("--no-compact", action="store_true",
                     help="disable lossless PBF compaction (hash table shrinking, bitmap dedup, tight bbox trimming)")
+    ap.add_argument("--compact-mode", default="tiered", choices=["tiered", "aggressive"],
+                    help="hash-table floor strategy: 'tiered' (ts>=127 text, ts>=63 emoji; default) or "
+                         "'aggressive' (target_bucket_len=12 everywhere, maximum space savings)")
     ap.add_argument("--keep-emoji-gap", action="store_true",
                     help="keep stock blank-space advance on unsupported emoji wildcard (default: collapse to 0px)")
     ap.add_argument("pbzin"); ap.add_argument("pbzout")
@@ -350,10 +355,11 @@ def main():
         pass
     else:
         skip_trim_map = {j: {0x128} for j in plan}
-        compacted_ids, saved_bytes = compact_all_fonts(sys_res, skip_trim_map=skip_trim_map)
+        compacted_ids, saved_bytes = compact_all_fonts(sys_res, skip_trim_map=skip_trim_map, mode=a.compact_mode)
         info["compacted_fonts"] = compacted_ids
         info["compaction_bytes_saved"] = saved_bytes
-        print("lossless PBF compaction: %d fonts compacted, %d bytes saved" % (len(compacted_ids), saved_bytes))
+        info["compact_mode"] = a.compact_mode
+        print("lossless PBF compaction (%s): %d fonts compacted, %d bytes saved" % (a.compact_mode, len(compacted_ids), saved_bytes))
 
     def size_of(res):
         buf = io.BytesIO()
@@ -381,7 +387,7 @@ def main():
             n = apply_large(trial, kind, larges[kind])
             if not a.no_compact:
                 f = Pbf(trial[larges[kind]])
-                f.compact(skip_trim={0x128}, min_table_size=font_min_table_size(f))
+                f.compact(skip_trim={0x128}, min_table_size=font_min_table_size(f, a.compact_mode))
                 trial[larges[kind]] = f.serialize()
             if size_of(trial) <= limit:
                 sys_res[:] = trial
@@ -407,14 +413,14 @@ def main():
         donors = load_donors(groups, names, a.emoji_src)
         if not a.no_compact:
             for dfont in donors.values():
-                dfont.compact(min_table_size=font_min_table_size(dfont))
+                dfont.compact(min_table_size=font_min_table_size(dfont, a.compact_mode))
         if groups["symbol"]:
             trial = list(sys_res)
             apply_emoji(trial, plan, donors, [], groups["symbol"])
             if not a.no_compact:
                 for j in sorted(plan):
                     f = Pbf(trial[j])
-                    f.compact(skip_trim={0x128}, min_table_size=font_min_table_size(f))
+                    f.compact(skip_trim={0x128}, min_table_size=font_min_table_size(f, a.compact_mode))
                     trial[j] = f.serialize()
             if size_of(trial) <= limit:
                 sys_res[:] = trial
@@ -427,7 +433,7 @@ def main():
             if not a.no_compact:
                 for j in emoji_res_map.values():
                     f = Pbf(trial[j])
-                    f.compact(min_table_size=font_min_table_size(f))
+                    f.compact(min_table_size=font_min_table_size(f, a.compact_mode))
                     trial[j] = f.serialize()
             lo, hi = (mid, hi) if size_of(trial) <= limit else (lo, mid - 1)
         keep = groups["emoji"][:lo]
@@ -435,7 +441,7 @@ def main():
         if keep and not a.no_compact:
             for j in emoji_res_map.values():
                 f = Pbf(sys_res[j])
-                f.compact(min_table_size=font_min_table_size(f))
+                f.compact(min_table_size=font_min_table_size(f, a.compact_mode))
                 sys_res[j] = f.serialize()
         if keep:
             info["merged_font_ids"].extend(j + 1 for j in sorted(emoji_res_map.values()))

@@ -39,8 +39,13 @@ jobs:
           mkdir -p dist
           for dev in spalding snowy_dvt snowy_s3 silk; do
             echo "::group::Build $dev"
+            extra_args=()
+            if [ "$dev" = "silk" ]; then
+              extra_args+=(--compact-mode aggressive)
+            fi
             python3 vn_patch/build_vn_pbz.py \
               --skip-large 09 \
+              "${extra_args[@]}" \
               --patcher-dir /tmp/legacy-firmware-patcher \
               --pbl /tmp/pbl/vi-VN_v19.pbl \
               --version v4.4.3-rbl-vn \
