@@ -128,9 +128,9 @@ def find_pairs(sys_res, lang_res):
     pairs, seen = [], set()
     for i, r in enumerate(lang_res):
         ext = load_font(r)
-        if not ext or 0x1EA1 not in ext.glyphs:
+        if not ext or ext.max_height not in SIZES or 0x1EA1 not in ext.glyphs:
             continue
-        if r in seen:                 # the pack repeats the 28px fonts in the Bitham slots
+        if r in seen:                 # older packs repeat the 28px fonts in the Bitham slots
             continue
         seen.add(r)
         pairs.append((i, ext, [j for j, base in bases if base.max_height == ext.max_height and matches(base, ext)]))
@@ -223,6 +223,33 @@ def apply_large(sys_res, kind, j):
     return len(glyphs)
 
 
+def compact_all_fonts(sys_res, skip_trim_map=None):
+    """Losslessly compact every unique PBF font in sys_res (dedup, tight bbox, shrink hash table).
+    Returns (changed_1based_ids, bytes_saved)."""
+    skip_trim_map = skip_trim_map or {}
+    saved = 0
+    changed = []
+    cache = {}
+    for j, r in enumerate(sys_res):
+        f = load_font(r)
+        if not f:
+            continue
+        key = (r, tuple(sorted(skip_trim_map.get(j, ()))))
+        if key in cache:
+            out = cache[key]
+        else:
+            f.compact(skip_trim=skip_trim_map.get(j, ()))
+            out = f.serialize()
+            if len(out) >= len(r):
+                out = r
+            cache[key] = out
+        if out != r:
+            saved += len(r) - len(out)
+            sys_res[j] = out
+            changed.append(j + 1)
+    return changed, saved
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--patcher-dir", required=True)
@@ -241,6 +268,8 @@ def main():
                     help="comma-separated hex codepoints: merge only these glyphs from the language pack into the "
                          "14-28px fonts (for devices that get the rest from the pack, e.g. Pebble 2: 110,111,1A0,1A1,1AF,1B0)")
     ap.add_argument("--no-large", action="store_true", help="do not add glyphs to the Gothic 09/36/36 bold fonts")
+    ap.add_argument("--no-compact", action="store_true",
+                    help="disable lossless PBF compaction (hash table shrinking, bitmap dedup, tight bbox trimming)")
     ap.add_argument("pbzin"); ap.add_argument("pbzout")
     a = ap.parse_args()
     sys.path.insert(0, a.patcher_dir)
@@ -288,8 +317,15 @@ def main():
         sys_res[j] = out
 
     info = {"vietnamese_14_28": True, "only_codepoints": sorted(only) if only else None, "large_fonts": [], "skipped_large_fonts": [], "symbols": [], "emoji": [],
-            "skipped_emoji": []}
+            "skipped_emoji": [], "compacted_fonts": [], "merged_font_ids": [j + 1 for j in sorted(plan)]}
     limit = BANK_SIZE - a.margin
+
+    if not a.no_compact:
+        skip_trim_map = {j: {0x128} for j in plan}
+        compacted_ids, saved_bytes = compact_all_fonts(sys_res, skip_trim_map=skip_trim_map)
+        info["compacted_fonts"] = compacted_ids
+        info["compaction_bytes_saved"] = saved_bytes
+        print("lossless PBF compaction: %d fonts compacted, %d bytes saved" % (len(compacted_ids), saved_bytes))
 
     def size_of(res):
         buf = io.BytesIO()
@@ -315,9 +351,14 @@ def main():
                 continue
             trial = list(sys_res)
             n = apply_large(trial, kind, larges[kind])
+            if not a.no_compact:
+                f = Pbf(trial[larges[kind]])
+                f.compact(skip_trim={0x128})
+                trial[larges[kind]] = f.serialize()
             if size_of(trial) <= limit:
                 sys_res[:] = trial
                 info["large_fonts"].append(kind)
+                info["merged_font_ids"].append(larges[kind] + 1)
                 print("Gothic %-3s: +%d Vietnamese glyphs (%d spare)" % (kind, n, BANK_SIZE - size_of(sys_res)))
             else:
                 info["skipped_large_fonts"].append(kind)
@@ -325,25 +366,47 @@ def main():
     if a.emoji_list != "none":
         groups, names = read_emoji_list(a.emoji_list)
         donors = load_donors(groups, names, a.emoji_src)
+        if not a.no_compact:
+            for dfont in donors.values():
+                dfont.compact()
         if groups["symbol"]:
             trial = list(sys_res)
             apply_emoji(trial, plan, donors, [], groups["symbol"])
+            if not a.no_compact:
+                for j in sorted(plan):
+                    f = Pbf(trial[j])
+                    f.compact(skip_trim={0x128})
+                    trial[j] = f.serialize()
             if size_of(trial) <= limit:
                 sys_res[:] = trial
                 info["symbols"] = [names[c] for c in groups["symbol"]]
+        emoji_res_map = emoji_resources(sys_res)
         lo, hi = 0, len(groups["emoji"])                     # largest prefix of the list that fits
         while lo < hi:
             mid = (lo + hi + 1) // 2
             trial = list(sys_res)
             apply_emoji(trial, plan, donors, groups["emoji"][:mid], [])
+            if not a.no_compact:
+                for j in emoji_res_map.values():
+                    f = Pbf(trial[j])
+                    f.compact()
+                    trial[j] = f.serialize()
             lo, hi = (mid, hi) if size_of(trial) <= limit else (lo, mid - 1)
         keep = groups["emoji"][:lo]
         apply_emoji(sys_res, plan, donors, keep, [])
+        if keep and not a.no_compact:
+            for j in emoji_res_map.values():
+                f = Pbf(sys_res[j])
+                f.compact()
+                sys_res[j] = f.serialize()
+        if keep:
+            info["merged_font_ids"].extend(j + 1 for j in sorted(emoji_res_map.values()))
         info["emoji"] = [names[c] for c in keep]
         info["emoji_codepoints"] = keep
         info["skipped_emoji"] = [names[c] for c in groups["emoji"][lo:]]
         print("extra emoji: %d of %d fit%s" % (lo, len(groups["emoji"]),
               "" if lo == len(groups["emoji"]) else " (dropped: %s)" % ", ".join(info["skipped_emoji"])))
+    info["merged_font_ids"] = sorted(set(info["merged_font_ids"]))
 
     new = io.BytesIO(); save_pbpack(new, sys_res)
     res_data = new.getvalue()

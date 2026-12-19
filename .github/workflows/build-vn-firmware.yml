@@ -1,0 +1,64 @@
+name: Build Vietnamese firmware
+
+on:
+  push:
+    branches: [vietnamese-patch]
+    paths:
+      - "vn_patch/**"
+      - "stock/**"
+      - ".github/workflows/build-vn-firmware.yml"
+  pull_request:
+    paths:
+      - "vn_patch/**"
+      - "stock/**"
+      - ".github/workflows/build-vn-firmware.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch legacy-firmware-patcher and vi-VN_v19.pbl
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 https://github.com/pebble-dev/legacy-firmware-patcher /tmp/legacy-firmware-patcher
+          gh release download v4.4.3-rbl-vn --repo "${{ github.repository }}" -p "vi-VN_v19.pbl" -D /tmp/pbl --clobber
+
+      - name: Build and verify all 4 targets
+        run: |
+          mkdir -p dist
+          for dev in spalding snowy_dvt snowy_s3 silk; do
+            echo "::group::Build $dev"
+            python3 vn_patch/build_vn_pbz.py \
+              --skip-large 09 \
+              --patcher-dir /tmp/legacy-firmware-patcher \
+              --pbl /tmp/pbl/vi-VN_v19.pbl \
+              --version v4.4.3-rbl-vn \
+              "stock/Pebble-4.4.3-rbl-${dev}.pbz" \
+              "dist/Pebble-4.4.3-rbl-vn-${dev}.pbz"
+            echo "::endgroup::"
+            echo "::group::Verify $dev"
+            python3 vn_patch/verify_pbz.py \
+              --patcher-dir /tmp/legacy-firmware-patcher \
+              "stock/Pebble-4.4.3-rbl-${dev}.pbz" \
+              "dist/Pebble-4.4.3-rbl-vn-${dev}.pbz"
+            echo "::endgroup::"
+          done
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pebble-4.4.3-rbl-vn-pbz
+          path: |
+            dist/Pebble-4.4.3-rbl-vn-*.pbz
+            dist/Pebble-4.4.3-rbl-vn-*.pbz.json

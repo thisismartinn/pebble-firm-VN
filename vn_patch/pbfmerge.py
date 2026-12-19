@@ -25,6 +25,32 @@ def encode_glyph(pixels, advance):
     return struct.pack("<BBbbb", w, h, x0, y0, advance) + bytes(bits)
 
 
+def trim_glyph(rec):
+    """Tighten a glyph record's bounding box if empty outer rows/columns waste bytes."""
+    pixels, advance = decode_glyph(rec)
+    if not pixels:
+        return rec
+    tight = encode_glyph(pixels, advance)
+    return tight if len(tight) < len(rec) else rec
+
+
+def optimize_table_size(glyphs, entry_size, max_bucket_bytes=768, target_bucket_len=12):
+    """Return the smallest hash table size keeping avg bucket length <= target_bucket_len
+    and every bucket strictly within max_bucket_bytes (safe margin inside PebbleOS's 1024 B
+    offsets_buffer, accounting for prv_get_glyph_table_offset's max_idx = num_entries quirk)."""
+    n = len(glyphs)
+    if n == 0:
+        return 1
+    start = max(1, (n + target_bucket_len - 1) // target_bucket_len)
+    for ts in range(start, 256):
+        counts = [0] * ts
+        for cp in glyphs:
+            counts[cp % ts] += 1
+        if max(counts) * entry_size <= max_bucket_bytes:
+            return ts
+    return 255
+
+
 class Pbf:
     """A PBF v3 font without RLE: 2- or 4-byte codepoints, 16- or 32-bit glyph offsets."""
 
@@ -53,8 +79,30 @@ class Pbf:
         assert len(self.glyphs) == n, (len(self.glyphs), n)
         self.dedup = len(offsets) < n         # the stock emoji fonts share identical bitmaps
 
+    def compact(self, trim=True, skip_trim=(), shrink_table=True,
+                max_bucket_bytes=768, target_bucket_len=12):
+        """Apply lossless PBF compaction: unconditional bitmap deduplication, optional tight
+        bounding-box trimming, and optional hash-table shrinking."""
+        self.dedup = True
+        trimmed = 0
+        if trim:
+            for cp in list(self.glyphs):
+                if cp in skip_trim:
+                    continue
+                old = self.glyphs[cp]
+                new = trim_glyph(old)
+                if new is not old:
+                    self.glyphs[cp] = new
+                    trimmed += 1
+        old_ts = self.table_size
+        if shrink_table:
+            es = struct.calcsize(self.entry)
+            new_ts = optimize_table_size(self.glyphs, es, max_bucket_bytes, target_bucket_len)
+            if new_ts < self.table_size:
+                self.table_size = new_ts
+        return trimmed, old_ts - self.table_size
+
     def serialize(self):
-        es = struct.calcsize(self.entry)
         order = [self.wildcard] + sorted(c for c in self.glyphs if c != self.wildcard)
         table = b"\0\0\0\0"
         offs, seen = {}, {}
@@ -65,10 +113,16 @@ class Pbf:
                 continue
             seen[rec] = offs[cp] = len(table)
             table += rec
+        # Use 16-bit glyph offsets whenever the glyph table fits in 64 KiB
+        features = self.features
+        if self.dedup and len(table) < 0x10000:
+            features |= 0x01
+        entry = "<" + ("I" if self.cp_bytes == 4 else "H") + ("H" if features & 1 else "I")
+        es = struct.calcsize(entry)
         buckets = {}
         for cp in sorted(self.glyphs, key=lambda c: (c % self.table_size, c)):
             buckets.setdefault(cp % self.table_size, []).append(cp)
-        offtab = b"".join(struct.pack(self.entry, cp, offs[cp])
+        offtab = b"".join(struct.pack(entry, cp, offs[cp])
                           for h in sorted(buckets) for cp in buckets[h])
         # the firmware indexes the hash table by (cp % table_size): one entry per bucket, empty ones included
         hashtab, run = b"", 0
@@ -76,10 +130,10 @@ class Pbf:
             n = len(buckets.get(h, ()))
             hashtab += struct.pack(HASH_ENTRY, h, n, run)
             run += es * n
-        limit = 0x10000 if self.features & 1 else 1 << 32
+        limit = 0x10000 if features & 1 else 1 << 32
         assert len(offtab) < 0x10000 and len(table) < limit, "font too large for its offset width"
         hdr = struct.pack("<BBHHBBBB", self.version, self.max_height, len(self.glyphs), self.wildcard,
-                          self.table_size, self.cp_bytes, self.struct_size, self.features)
+                          self.table_size, self.cp_bytes, self.struct_size, features)
         return hdr + hashtab + offtab + table
 
     def merge(self, other, prefer_other=(), only=None):

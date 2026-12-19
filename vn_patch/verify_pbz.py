@@ -61,9 +61,14 @@ def main():
     changed = [i + 1 for i in range(len(new)) if old[i] != new[i]]
     print("changed resource ids:", changed)
     info = json.load(open(a.built + ".json"))
+    compacted = set(info.get("compacted_fonts", []))
     expected = 8 + len(info["large_fonts"]) + (4 if info["emoji"] else 0)
-    check(len(changed) == expected, "exactly %d resources changed (14-28px Gothic x8, %s%s)" % (
-        expected, "+".join(info["large_fonts"]) or "no 09/36", ", 4 emoji fonts" if info["emoji"] else ""))
+    if compacted:
+        check(len(changed) >= expected and len(set(changed) - compacted) <= expected,
+              "all %d changed resources are expected fonts (%d compacted)" % (len(changed), len(compacted)))
+    else:
+        check(len(changed) == expected, "exactly %d resources changed (14-28px Gothic x8, %s%s)" % (
+            expected, "+".join(info["large_fonts"]) or "no 09/36", ", 4 emoji fonts" if info["emoji"] else ""))
     sofar = zs.read("tintin_fw.bin")
     diff = sum(x != y for x, y in zip(sofar, fw))
     check(len(sofar) == len(fw) and diff < 40, "firmware image differs in only %d bytes (version, timestamp, CRCs)" % diff)
@@ -72,6 +77,7 @@ def main():
             check(zs.read(name) == zb.read(name), "%s unchanged" % name)
 
     from build_vn_pbz import read_emoji_list
+    from pbfmerge import Pbf
     import hook_style
     import hook_shape
     partial = info.get("only_codepoints")
@@ -79,8 +85,16 @@ def main():
     groups, names = read_emoji_list(a.emoji_list)
     groups["emoji"] = info.get("emoji_codepoints", [])           # what this build actually kept
     groups["symbol"] = groups["symbol"] if info["symbols"] else []
+    merged_ids = set(info.get("merged_font_ids", []))
     for rid in changed:
         d, o = new[rid - 1], old[rid - 1]
+        if rid in compacted and rid not in merged_ids:
+            fo, fn = Pbf(o), Pbf(d)
+            same_keys = set(fo.glyphs) == set(fn.glyphs)
+            same_px = same_keys and all(decode_glyph(fo.glyphs[cp]) == decode_glyph(fn.glyphs[cp]) for cp in fo.glyphs)
+            check(same_px, "resource %d (compacted h%d): all %d glyphs pixel-identical, %d -> %d B" % (
+                rid, fn.max_height, len(fn.glyphs), len(o), len(d)))
+            continue
         if d[7] == 4 and d[1] in (14, 18, 24, 28):      # system emoji font (Gothic 36 also has 4-byte codepoints)
             miss = [names[c] for c in groups["emoji"] if lookup(d, c) is None]
             lost = [hex(cp) for cp in list(range(0xE000, 0xE540)) + list(range(0x1F300, 0x1F700)) + [0x2192, 0x2605, 0x2764]
