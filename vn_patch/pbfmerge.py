@@ -34,14 +34,16 @@ def trim_glyph(rec):
     return tight if len(tight) < len(rec) else rec
 
 
-def optimize_table_size(glyphs, entry_size, max_bucket_bytes=768, target_bucket_len=12):
-    """Return the smallest hash table size keeping avg bucket length <= target_bucket_len
-    and every bucket strictly within max_bucket_bytes (safe margin inside PebbleOS's 1024 B
-    offsets_buffer, accounting for prv_get_glyph_table_offset's max_idx = num_entries quirk)."""
+def optimize_table_size(glyphs, entry_size, max_bucket_bytes=768, target_bucket_len=12,
+                        min_table_size=1):
+    """Return the smallest hash table size >= min_table_size keeping avg bucket length <=
+    target_bucket_len and every bucket strictly within max_bucket_bytes (safe margin inside
+    PebbleOS's 1024 B offsets_buffer, accounting for prv_get_glyph_table_offset's max_idx quirk)."""
     n = len(glyphs)
     if n == 0:
         return 1
-    start = max(1, (n + target_bucket_len - 1) // target_bucket_len)
+    start = max(1, min_table_size, (n + target_bucket_len - 1) // target_bucket_len)
+    start = min(start, 255)
     for ts in range(start, 256):
         counts = [0] * ts
         for cp in glyphs:
@@ -80,7 +82,7 @@ class Pbf:
         self.dedup = len(offsets) < n         # the stock emoji fonts share identical bitmaps
 
     def compact(self, trim=True, skip_trim=(), shrink_table=True,
-                max_bucket_bytes=768, target_bucket_len=12):
+                max_bucket_bytes=768, target_bucket_len=12, min_table_size=1):
         """Apply lossless PBF compaction: unconditional bitmap deduplication, optional tight
         bounding-box trimming, and optional hash-table shrinking."""
         self.dedup = True
@@ -97,7 +99,8 @@ class Pbf:
         old_ts = self.table_size
         if shrink_table:
             es = struct.calcsize(self.entry)
-            new_ts = optimize_table_size(self.glyphs, es, max_bucket_bytes, target_bucket_len)
+            new_ts = optimize_table_size(
+                self.glyphs, es, max_bucket_bytes, target_bucket_len, min_table_size)
             if new_ts < self.table_size:
                 self.table_size = new_ts
         return trimmed, old_ts - self.table_size

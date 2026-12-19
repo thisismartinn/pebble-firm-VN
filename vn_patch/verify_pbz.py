@@ -101,6 +101,11 @@ def main():
                     if lookup(o, cp) is not None and lookup(d, cp) is None]
             check(not miss and not lost and lookup(d, 0x1F438) is not None,
                   "resource %d (emoji h%d): all %d extra emoji resolve (frog included), nothing lost" % (rid, d[1], len(groups["emoji"])))
+            if info.get("zero_width_emoji_wildcard"):
+                wc_rec = lookup(d, 0x25AF)
+                wc_adv = struct.unpack("b", wc_rec[4:5])[0] if wc_rec else None
+                check(wc_rec is not None and wc_rec[0] == 0 and wc_rec[1] == 0 and wc_adv == 0,
+                      "resource %d (emoji h%d): wildcard U+25AF has 0px advance (no blank gap)" % (rid, d[1]))
             continue
         if d[1] in (14, 18, 24, 28):
             check(all(lookup(d, c) is not None for c in groups["symbol"]), "resource %d: coffee/symbol glyphs resolve" % rid)
