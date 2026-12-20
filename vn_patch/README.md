@@ -122,3 +122,7 @@ python3 build_lang_pack.py --patcher-dir legacy-firmware-patcher --pbl vi_VN_v16
 `hook_style.py` holds the revised hook-above style (see its docstring); both builders apply it.
 
 At 28px (regular and bold) `capital_marks.py` re-places the grave/acute/tilde on capital Â Ă Ê Ô (up-right of the circumflex apex with a gap row, tilde/breve combos centred) and `hook_shape.py` redraws the hook-above as a "?" with a blank row between it and any circumflex/breve below. Capitals with a circumflex/breve get a 3-row "?" because a 4-row one plus the gap would rise above the top row. Both builders apply it to 28px fonts only.
+
+### Combining tone marks (fallback)
+
+Zalo, Google Calendar and some keyboards send Vietnamese as base letter + combining mark (a + U+0300). The fonts now carry zero-advance glyphs for U+0300 / 0301 / 0302 / 0303 / 0306 / 0309 / 031B / 0323 (cut from the font's own accented letters by `combining_marks.py`, at lowercase height, 14-36px) so those marks draw instead of a missing-glyph box. A glyph cannot see the letter under it, so capitals and circumflex vowels (A + U+0301, o with circumflex + U+0301) show the mark too low. The proper fix is converting the text to NFC (precomposed) in the phone app before it is sent to the watch.

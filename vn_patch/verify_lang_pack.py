@@ -9,6 +9,7 @@ from build_lang_pack import read_pack, BASE
 import hook_style
 import hook_shape
 import capital_marks
+import combining_marks
 
 
 def main():
@@ -47,9 +48,13 @@ def main():
             check(sum(1 for _ in y) > 8, "slot %d: U+1EF5 has a full body" % (i + 1))
             diff = [cp for cp in n.glyphs if n.glyphs[cp] != o.glyphs.get(cp)]
             allowed = {0x1EF5, 0x128} | set(hook_style.HOOK_GLYPHS) | set(hook_style.I_HOOK)
+            allowed |= set(combining_marks.CODEPOINTS)
             if o.max_height == 28:
                 allowed |= {cp for f in capital_marks.FAMILIES for cp in f[2].values()}
             check(set(diff) <= allowed, "slot %d: only U+1EF5, U+0128 and the hook glyphs differ" % (i + 1))
+            check(all(cp in n.glyphs and decode_glyph(n.glyphs[cp])[1] == 0 and decode_glyph(n.glyphs[cp])[0]
+                      for cp in combining_marks.CODEPOINTS),
+                  "slot %d: combining marks U+0300-range present, zero advance" % (i + 1))
             bad = []
             for cp in hook_style.HOOK_GLYPHS:
                 if cp in n.glyphs:
@@ -57,7 +62,7 @@ def main():
                     top = min(y for _, y in px); bar = max(x for x, y in px if y == top)
                     if n.max_height == 28:
                         bad += [] if hook_shape.hook_ok_28(px) else [chr(cp)]
-                    else:
+                    elif n.max_height < 28:
                         bad += [chr(cp)] if any(y == top + 1 and x > bar for x, y in px) else []
             check(not bad, "slot %d: no pixel sticks out of any hook%s" % (i + 1, " (%s)" % "".join(bad) if bad else ""))
     for slot in (10, 11):

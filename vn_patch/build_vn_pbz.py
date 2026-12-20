@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pbfmerge import Pbf, decode_glyph, encode_glyph  # noqa: E402
 import hook_style  # noqa: E402
 import hook_shape  # noqa: E402
+import combining_marks  # noqa: E402
 
 FIRMWARE, RESPACK = "tintin_fw.bin", "system_resources.pbpack"
 LANG_BASE = 0x100C                    # language packs: 256-entry table, not the system pack's 512
@@ -219,6 +220,7 @@ def apply_large(sys_res, kind, j):
     glyphs, _ = compose(f, kind)
     for cp, (px, adv) in glyphs.items():
         f.glyphs[cp] = encode_glyph(px, adv)
+    combining_marks.apply(f, f)
     sys_res[j] = f.serialize()
     return len(glyphs)
 
@@ -340,6 +342,7 @@ def main():
             restyled = len(changes)
             if base.max_height == 28:
                 restyled += len(hook_shape.apply_28(base, base)[1])
+            combining_marks.apply(base, base)
         out = base.serialize()
         assert Pbf(out).glyphs.keys() == base.glyphs.keys()
         print("system resource %3d (h%2d): +%d glyphs, %d replaced%s%s, %d -> %d bytes"

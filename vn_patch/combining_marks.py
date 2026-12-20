@@ -11,9 +11,9 @@ from pbfmerge import decode_glyph, encode_glyph
 
 # combining cp -> (accented letter, plain letter) for lowercase, and the capital equivalents
 LOWER = {0x300: (0xE0, 0x61), 0x301: (0xE1, 0x61), 0x302: (0xE2, 0x61), 0x303: (0xE3, 0x61),
-         0x309: (0x1EA3, 0x61), 0x323: (0x1EA1, 0x61), 0x31B: (0x1A1, 0x6F)}
+         0x306: (0x103, 0x61), 0x309: (0x1EA3, 0x61), 0x323: (0x1EA1, 0x61), 0x31B: (0x1A1, 0x6F)}
 UPPER = {0x300: (0xC0, 0x41), 0x301: (0xC1, 0x41), 0x302: (0xC2, 0x41), 0x303: (0xC3, 0x41),
-         0x309: (0x1EA2, 0x41), 0x323: (0x1EA0, 0x41), 0x31B: (0x1A0, 0x4F)}
+         0x306: (0x102, 0x41), 0x309: (0x1EA2, 0x41), 0x323: (0x1EA0, 0x41), 0x31B: (0x1A0, 0x4F)}
 
 
 def derive(font, variant="lower", shift=None, dy=0):
@@ -39,3 +39,20 @@ def rise(font):
     lo, up = derive(font, "lower"), derive(font, "upper")
     top = lambda r: decode_glyph(r[0x301])[0] and min(y for _, y in decode_glyph(r[0x301])[0])
     return top(lo) - top(up)
+
+
+CODEPOINTS = sorted(LOWER)
+
+
+def apply(font, stock):
+    """Add the zero-advance combining marks (at lowercase height) to `font`.  The accented letters they are cut from
+    must be in `font`; missing ones are borrowed from `stock` for the cut and not kept.  -> number of marks added."""
+    need = {c for pair in LOWER.values() for c in pair}
+    borrowed = [cp for cp in need if cp not in font.glyphs and cp in stock.glyphs]
+    for cp in borrowed:
+        font.glyphs[cp] = stock.glyphs[cp]
+    marks = derive(font, "lower")
+    for cp in borrowed:
+        del font.glyphs[cp]
+    font.glyphs.update(marks)
+    return len(marks)
