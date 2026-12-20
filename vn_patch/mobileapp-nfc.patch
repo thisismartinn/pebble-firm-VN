@@ -1,0 +1,95 @@
+diff --git a/libpebble3/src/androidMain/kotlin/io/rebble/libpebblecommon/util/Normalization.android.kt b/libpebble3/src/androidMain/kotlin/io/rebble/libpebblecommon/util/Normalization.android.kt
+new file mode 100644
+index 0000000..183d12e
+--- /dev/null
++++ b/libpebble3/src/androidMain/kotlin/io/rebble/libpebblecommon/util/Normalization.android.kt
+@@ -0,0 +1,5 @@
++package io.rebble.libpebblecommon.util
++
++import java.text.Normalizer
++
++internal actual fun String.toNfc(): String = Normalizer.normalize(this, Normalizer.Form.NFC)
+diff --git a/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/database/entity/TimelineItemDsl.kt b/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/database/entity/TimelineItemDsl.kt
+index ab736e3..bf795f2 100644
+--- a/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/database/entity/TimelineItemDsl.kt
++++ b/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/database/entity/TimelineItemDsl.kt
+@@ -9,6 +9,7 @@ import io.rebble.libpebblecommon.packets.blobdb.TimelineItemLayout
+ import kotlin.time.Instant
+ import io.rebble.libpebblecommon.util.PebbleColor
+ import io.rebble.libpebblecommon.util.TimelineAttributeFactory
++import io.rebble.libpebblecommon.util.toNfc
+ import kotlin.time.Duration
+ import kotlin.uuid.Uuid
+ 
+@@ -68,7 +69,7 @@ public class AttributesListBuilder internal constructor() {
+     private val attributes = mutableListOf<BaseAttribute>()
+ 
+     internal fun string(attribute: TimelineAttribute, block: () -> String) {
+-        attributes.add(BaseAttribute.TextAttribute(attribute, block()))
++        attributes.add(BaseAttribute.TextAttribute(attribute, block().toNfc()))
+     }
+ 
+     internal fun icon(attribute: TimelineAttribute, block: () -> TimelineIcon) {
+@@ -76,7 +77,7 @@ public class AttributesListBuilder internal constructor() {
+     }
+ 
+     internal fun stringList(attribute: TimelineAttribute, block: () -> List<String>) {
+-        attributes.add(BaseAttribute.TextListAttribute(attribute, block()))
++        attributes.add(BaseAttribute.TextListAttribute(attribute, block().map { it.toNfc() }))
+     }
+ 
+     internal fun uIntList(attribute: TimelineAttribute, block: () -> List<UInt>) {
+diff --git a/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/util/Normalization.kt b/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/util/Normalization.kt
+new file mode 100644
+index 0000000..de5292c
+--- /dev/null
++++ b/libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/util/Normalization.kt
+@@ -0,0 +1,9 @@
++package io.rebble.libpebblecommon.util
++
++/**
++ * Composes canonically equivalent sequences (e.g. `a` + U+0300 -> `à`).
++ *
++ * The Pebble firmware fonts only have precomposed letters, so a combining mark sent on its own falls back to
++ * U+25AF (tofu). Some sources (Zalo, Google Calendar, several keyboards) send Vietnamese this way.
++ */
++internal expect fun String.toNfc(): String
+diff --git a/libpebble3/src/commonTest/kotlin/io/rebble/libpebblecommon/util/NormalizationTest.kt b/libpebble3/src/commonTest/kotlin/io/rebble/libpebblecommon/util/NormalizationTest.kt
+new file mode 100644
+index 0000000..7f7cbd8
+--- /dev/null
++++ b/libpebble3/src/commonTest/kotlin/io/rebble/libpebblecommon/util/NormalizationTest.kt
+@@ -0,0 +1,21 @@
++package io.rebble.libpebblecommon.util
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class NormalizationTest {
++    @Test
++    fun composesBaseLetterAndCombiningMark() {
++        assertEquals("Huỳnh Ánh", "Huy\u0300nh A\u0301nh".toNfc())
++    }
++
++    @Test
++    fun composesPrecomposedBaseWithTone() {
++        assertEquals("hội quốc", "h\u00F4\u0323i qu\u00F4\u0301c".toNfc())
++    }
++
++    @Test
++    fun leavesPrecomposedAndAsciiUnchanged() {
++        assertEquals("Việt Nam xả stress", "Việt Nam xả stress".toNfc())
++    }
++}
+diff --git a/libpebble3/src/iosMain/kotlin/io/rebble/libpebblecommon/util/Normalization.ios.kt b/libpebble3/src/iosMain/kotlin/io/rebble/libpebblecommon/util/Normalization.ios.kt
+new file mode 100644
+index 0000000..7042ca4
+--- /dev/null
++++ b/libpebble3/src/iosMain/kotlin/io/rebble/libpebblecommon/util/Normalization.ios.kt
+@@ -0,0 +1,6 @@
++package io.rebble.libpebblecommon.util
++
++import platform.Foundation.NSString
++import platform.Foundation.precomposedStringWithCanonicalMapping
++
++internal actual fun String.toNfc(): String = (this as NSString).precomposedStringWithCanonicalMapping

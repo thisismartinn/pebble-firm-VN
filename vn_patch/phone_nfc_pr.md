@@ -1,6 +1,6 @@
 # PR draft: normalise watch-bound text to NFC (target: coredevices/mobileapp, libpebble3)
 
-Not opened: it targets a repository outside this project, and the code locations below are not yet confirmed.
+Not opened: it targets a repository outside this project. The change is written but not compiled (see Testing).
 
 ## Title
 Normalize notification and timeline text to Unicode NFC before sending to the watch
@@ -31,10 +31,20 @@ This happens once, just before the text is put into the BlobDB item.
 NFC only composes canonically equivalent sequences, so text that is already precomposed is unchanged.
 Text with no precomposed equivalent (rare combining marks) is left as is.
 
-LOCATION TO FILL IN: the common place in `libpebble3` where notification and pin strings are turned into BlobDB
-items (not verified yet).
+Where: `libpebble3/src/commonMain/.../database/entity/TimelineItemDsl.kt`, in `AttributesListBuilder.string()` and
+`stringList()`. Every notification and timeline pin (title, subtitle, body, location, sender, app name, headings,
+paragraphs, canned responses) is built through these two functions, including the calendar syncer
+(`CalendarEvent.toTimelinePin`) and the Android notification processors, so there is one place to change.
+The existing `stripBidiIsolates` only runs on the Android notification path, so it does not cover calendar pins.
+
+New `internal expect fun String.toNfc()` in `util/Normalization.kt` with actuals in `androidMain`
+(`java.text.Normalizer`) and `iosMain` (`NSString.precomposedStringWithCanonicalMapping`).
+The diff is `vn_patch/mobileapp-nfc.patch` (applies on `coredevices/mobileapp` master).
 
 ## Testing
+Not yet run: the Gradle build could not be run in the session that wrote this (no offline dependencies), so the
+iOS actual in particular is unverified. Please build both targets before opening the PR.
+
 - Unit test: `"a\u0300"` becomes `"\u00E0"`, `"o\u0302\u0301"` becomes `"\u1ED1"`, ASCII is unchanged.
 - On a Pebble Time with Vietnamese fonts: a Zalo notification from a sender whose name uses combining marks, and a
   calendar event with a decomposed title. Both draw correctly. Screenshots attached.
