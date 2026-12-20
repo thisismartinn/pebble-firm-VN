@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Zero-advance glyphs for the combining tone marks (U+0300 range), so text that arrives as base letter + mark
+(Zalo, Google Calendar, ...) draws instead of showing the missing-glyph box.
+
+A glyph is drawn relative to the pen, which already moved past the previous letter, so the mark is shifted left by
+the advance of a typical letter and drawn over it.  Marks are cut out of the font's own accented letters.
+"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pbfmerge import decode_glyph, encode_glyph
+
+# combining cp -> (accented letter, plain letter) for lowercase, and the capital equivalents
+LOWER = {0x300: (0xE0, 0x61), 0x301: (0xE1, 0x61), 0x302: (0xE2, 0x61), 0x303: (0xE3, 0x61),
+         0x309: (0x1EA3, 0x61), 0x323: (0x1EA1, 0x61), 0x31B: (0x1A1, 0x6F)}
+UPPER = {0x300: (0xC0, 0x41), 0x301: (0xC1, 0x41), 0x302: (0xC2, 0x41), 0x303: (0xC3, 0x41),
+         0x309: (0x1EA2, 0x41), 0x323: (0x1EA0, 0x41), 0x31B: (0x1A0, 0x4F)}
+
+
+def derive(font, variant="lower", shift=None):
+    """-> {codepoint: record}; `font` must hold the accented letters (stock font merged with the extension)."""
+    table = LOWER if variant == "lower" else UPPER
+    adv = decode_glyph(font.glyphs[0x61])[1] if shift is None else shift
+    out = {}
+    for cp, (acc, plain) in table.items():
+        if acc not in font.glyphs or plain not in font.glyphs:
+            continue
+        a, _ = decode_glyph(font.glyphs[acc])
+        p, _ = decode_glyph(font.glyphs[plain])
+        mark = a - p
+        if not mark:
+            continue
+        # a mark of the dotted/horn kind may touch the letter; keep it as cut out
+        out[cp] = encode_glyph({(x - adv, y) for x, y in mark}, 0)
+    return out
