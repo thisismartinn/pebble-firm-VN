@@ -16,7 +16,7 @@ UPPER = {0x300: (0xC0, 0x41), 0x301: (0xC1, 0x41), 0x302: (0xC2, 0x41), 0x303: (
          0x309: (0x1EA2, 0x41), 0x323: (0x1EA0, 0x41), 0x31B: (0x1A0, 0x4F)}
 
 
-def derive(font, variant="lower", shift=None):
+def derive(font, variant="lower", shift=None, dy=0):
     """-> {codepoint: record}; `font` must hold the accented letters (stock font merged with the extension)."""
     table = LOWER if variant == "lower" else UPPER
     adv = decode_glyph(font.glyphs[0x61])[1] if shift is None else shift
@@ -30,5 +30,12 @@ def derive(font, variant="lower", shift=None):
         if not mark:
             continue
         # a mark of the dotted/horn kind may touch the letter; keep it as cut out
-        out[cp] = encode_glyph({(x - adv, y) for x, y in mark}, 0)
+        out[cp] = encode_glyph({(x - adv, y - dy) for x, y in mark}, 0)
     return out
+
+
+def rise(font):
+    """Rows between the lowercase and the capital tone-mark position (acute), at this size."""
+    lo, up = derive(font, "lower"), derive(font, "upper")
+    top = lambda r: decode_glyph(r[0x301])[0] and min(y for _, y in decode_glyph(r[0x301])[0])
+    return top(lo) - top(up)
