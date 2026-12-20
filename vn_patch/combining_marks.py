@@ -44,14 +44,17 @@ def rise(font):
 CODEPOINTS = sorted(LOWER)
 
 
-def apply(font, stock):
+TONES = (0x300, 0x301, 0x303, 0x309, 0x323)      # grave, acute, tilde, hook above, dot below
+
+
+def apply(font, stock, only=None):
     """Add the zero-advance combining marks (at lowercase height) to `font`.  The accented letters they are cut from
     must be in `font`; missing ones are borrowed from `stock` for the cut and not kept.  -> number of marks added."""
     need = {c for pair in LOWER.values() for c in pair}
     borrowed = [cp for cp in need if cp not in font.glyphs and cp in stock.glyphs]
     for cp in borrowed:
         font.glyphs[cp] = stock.glyphs[cp]
-    marks = derive(font, "lower")
+    marks = {cp: r for cp, r in derive(font, "lower").items() if only is None or cp in only}
     for cp in borrowed:
         del font.glyphs[cp]
     font.glyphs.update(marks)

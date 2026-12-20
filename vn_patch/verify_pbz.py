@@ -114,9 +114,11 @@ def main():
         kept = all(lookup(d, c) is not None for c in range(0x20, 0x7F))
         lost = [cp for cp in list(range(0x10000)) + list(range(0x1F300, 0x1F700))
                 if lookup(o, cp) is not None and lookup(d, cp) is None]
-        if d[1] in (14, 18, 24, 28, 36) and not partial and d[7] != 4:
+        cm = info.get("combining_marks", {"max_height": 36, "tones_only": False})
+        want = combining_marks.TONES if cm["tones_only"] else combining_marks.CODEPOINTS
+        if d[1] in (14, 18, 24, 28, 36) and d[1] <= cm["max_height"] and not partial and d[7] != 4:
             check(all(lookup(d, cp) is not None and decode_glyph(lookup(d, cp))[1] == 0 and decode_glyph(lookup(d, cp))[0]
-                      for cp in combining_marks.CODEPOINTS),
+                      for cp in want),
                   "resource %d: combining marks present with zero advance" % rid)
         if d[1] in (14, 18, 24, 28) and not partial:
             check(lookup(d, 0x128) == lookup(o, 0x128), "resource %d: Ĩ is the stock glyph (complete tilde)" % rid)

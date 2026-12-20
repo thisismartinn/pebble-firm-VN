@@ -213,14 +213,15 @@ def large_fonts(sys_res):
     return found
 
 
-def apply_large(sys_res, kind, j):
+def apply_large(sys_res, kind, j, combining=(36, None)):
     """Draw and merge the Vietnamese glyphs the stock font lacks (see compose_vn.py)."""
     from compose_vn import compose
     f = Pbf(sys_res[j])
     glyphs, _ = compose(f, kind)
     for cp, (px, adv) in glyphs.items():
         f.glyphs[cp] = encode_glyph(px, adv)
-    combining_marks.apply(f, f)
+    if f.max_height <= combining[0]:
+        combining_marks.apply(f, f, combining[1])
     sys_res[j] = f.serialize()
     return len(glyphs)
 
@@ -288,6 +289,10 @@ def main():
                     help="extra emoji to merge (default: emoji_list.txt); 'none' to skip")
     ap.add_argument("--emoji-src", default=os.path.join(here, "emoji_src"),
                     help="directory with the expanded EMOJI_14/18/24/28.pbf donor fonts")
+    ap.add_argument("--combining-max-height", type=int, default=36,
+                    help="add the combining tone-mark glyphs (U+0300 range) only to fonts up to this height (default 36)")
+    ap.add_argument("--combining-tones-only", action="store_true",
+                    help="only the five tone marks (grave, acute, tilde, hook, dot below), not circumflex/breve/horn")
     ap.add_argument("--margin", type=int, default=1024,
                     help="bytes of the resource bank to leave free when fitting optional glyphs (default 1024)")
     ap.add_argument("--skip-large", action="append", default=[], choices=["09", "36", "36b"],
@@ -333,6 +338,8 @@ def main():
             added, replaced = base.merge(ext, PREFER_PACK & only, only=only)
             fixed, restyled = False, 0
         else:
+            for cp in combining_marks.CODEPOINTS:        # the marks come from combining_marks.apply (see the flags)
+                ext.glyphs.pop(cp, None)
             added, replaced = base.merge(ext, PREFER_PACK)
             fixed = repair_dot_below_y(base)
             separate_dot_below_y(base)
@@ -342,7 +349,8 @@ def main():
             restyled = len(changes)
             if base.max_height == 28:
                 restyled += len(hook_shape.apply_28(base, base)[1])
-            combining_marks.apply(base, base)
+            if base.max_height <= a.combining_max_height:
+                combining_marks.apply(base, base, combining_marks.TONES if a.combining_tones_only else None)
         out = base.serialize()
         assert Pbf(out).glyphs.keys() == base.glyphs.keys()
         print("system resource %3d (h%2d): +%d glyphs, %d replaced%s%s, %d -> %d bytes"
@@ -350,7 +358,7 @@ def main():
                  ", %d hooks restyled" % restyled if restyled else "", len(sys_res[j]), len(out)))
         sys_res[j] = out
 
-    info = {"vietnamese_14_28": True, "only_codepoints": sorted(only) if only else None, "large_fonts": [], "skipped_large_fonts": [], "symbols": [], "emoji": [],
+    info = {"vietnamese_14_28": True, "combining_marks": {"max_height": a.combining_max_height, "tones_only": a.combining_tones_only}, "only_codepoints": sorted(only) if only else None, "large_fonts": [], "skipped_large_fonts": [], "symbols": [], "emoji": [],
             "skipped_emoji": [], "compacted_fonts": [], "merged_font_ids": [j + 1 for j in sorted(plan)]}
     limit = BANK_SIZE - a.margin
 
@@ -387,7 +395,7 @@ def main():
                 print("Gothic %-3s: skipped on request" % kind)
                 continue
             trial = list(sys_res)
-            n = apply_large(trial, kind, larges[kind])
+            n = apply_large(trial, kind, larges[kind], (a.combining_max_height, combining_marks.TONES if a.combining_tones_only else None))
             if not a.no_compact:
                 f = Pbf(trial[larges[kind]])
                 f.compact(skip_trim={0x128}, min_table_size=font_min_table_size(f, a.compact_mode))

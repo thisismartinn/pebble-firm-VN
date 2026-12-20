@@ -45,17 +45,17 @@
 1F319 crescent moon
 1F308 rainbow
 1F4AF hundred points
+1F4A5 collision
+1F4F1 mobile phone
 1F440 eyes
 1F4A4 sleeping
 1F4A1 light bulb
 1F4B0 money bag
-1F4F1 mobile phone
-1F4A5 collision
-1F3E0 house
-1F3B6 musical notes
 1F64B person raising hand
 1F64D person frowning
 1F64E person with pouting face
 1F645 face with no good gesture
+1F3E0 house
+1F3B6 musical notes
 [symbol]
 2615 hot beverage (coffee)
