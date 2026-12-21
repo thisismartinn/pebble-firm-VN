@@ -41,7 +41,7 @@ jobs:
             echo "::group::Build $dev"
             extra_args=()
             if [ "$dev" = "silk" ]; then
-              extra_args+=(--compact-mode aggressive --combining-tones-only --combining-max-height 24)
+              extra_args+=(--compact-mode aggressive --combining-tones-only --combining-max-height 28)
             fi
             python3 vn_patch/build_vn_pbz.py \
               --skip-large 09 \
