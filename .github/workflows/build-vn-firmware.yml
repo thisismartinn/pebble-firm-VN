@@ -39,7 +39,7 @@ jobs:
           mkdir -p dist
           for dev in spalding snowy_dvt snowy_s3 silk; do
             echo "::group::Build $dev"
-            extra_args=()
+            extra_args=(--route-glyphs-to-base)
             if [ "$dev" = "silk" ]; then
               extra_args+=(--compact-mode aggressive --combining-tones-only --combining-max-height 28)
             fi
