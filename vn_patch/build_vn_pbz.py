@@ -18,6 +18,7 @@ from pbfmerge import Pbf, decode_glyph, encode_glyph  # noqa: E402
 import hook_style  # noqa: E402
 import hook_shape  # noqa: E402
 import combining_marks  # noqa: E402
+import fw_patch  # noqa: E402
 
 FIRMWARE, RESPACK = "tintin_fw.bin", "system_resources.pbpack"
 LANG_BASE = 0x100C                    # language packs: 256-entry table, not the system pack's 512
@@ -293,6 +294,9 @@ def main():
                     help="add the combining tone-mark glyphs (U+0300 range) only to fonts up to this height (default 36)")
     ap.add_argument("--combining-tones-only", action="store_true",
                     help="only the five tone marks (grave, acute, tilde, hook, dot below), not circumflex/breve/horn")
+    ap.add_argument("--route-glyphs-to-base", action="store_true",
+                    help="patch the firmware (3 immediates, see fw_patch.py) so U+1E00-1EFF and the combining marks "
+                         "are drawn from the base fonts even when a language pack is installed")
     ap.add_argument("--margin", type=int, default=1024,
                     help="bytes of the resource bank to leave free when fitting optional glyphs (default 1024)")
     ap.add_argument("--skip-large", action="append", default=[], choices=["09", "36", "36b"],
@@ -481,6 +485,10 @@ def main():
     print("replacing resource CRC %s -> %s (%d occurrence(s))" % (
         binascii.hexlify(old_crc).decode(), binascii.hexlify(new_crc).decode(), n))
     fw = fw.replace(old_crc, new_crc)
+    if a.route_glyphs_to_base:
+        fw, site = fw_patch.patch(fw)
+        info["firmware_patch"] = {"route_glyphs_to_base": True, "offset": site}
+        print("firmware: glyph routing patched at 0x%x" % site)
     fw = fw[:-47] + struct.pack("<I", fw_ts) + fw[-43:]
     manifest["firmware"].update(crc=crc32(fw), size=len(fw), timestamp=fw_ts, versionTag=a.version)
     manifest["generatedBy"] = "Vietnamese font build on top of the Rebble Alliance 4.4.x patch"

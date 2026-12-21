@@ -71,7 +71,12 @@ def main():
             expected, "+".join(info["large_fonts"]) or "no 09/36", ", 4 emoji fonts" if info["emoji"] else ""))
     sofar = zs.read("tintin_fw.bin")
     diff = sum(x != y for x, y in zip(sofar, fw))
-    check(len(sofar) == len(fw) and diff < 40, "firmware image differs in only %d bytes (version, timestamp, CRCs)" % diff)
+    routed = bool(info.get("firmware_patch", {}).get("route_glyphs_to_base"))
+    check(len(sofar) == len(fw) and diff < 40 + (3 if routed else 0),
+          "firmware image differs in only %d bytes (version, timestamp, CRCs%s)" % (diff, ", 3 routing immediates" if routed else ""))
+    if routed:
+        import fw_patch
+        check(fw_patch.is_patched(fw) and not fw_patch.is_patched(sofar), "firmware routes U+1E00-1EFF and U+0300-036F to the base fonts")
     for name in zs.namelist():
         if name not in ("manifest.json", "tintin_fw.bin", "system_resources.pbpack"):
             check(zs.read(name) == zb.read(name), "%s unchanged" % name)

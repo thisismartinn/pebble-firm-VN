@@ -126,3 +126,11 @@ At 28px (regular and bold) `capital_marks.py` re-places the grave/acute/tilde on
 ### Combining tone marks (fallback)
 
 Zalo, Google Calendar and some keyboards send Vietnamese as base letter + combining mark (a + U+0300). The fonts now carry zero-advance glyphs for U+0300 / 0301 / 0302 / 0303 / 0306 / 0309 / 031B / 0323 (cut from the font's own accented letters by `combining_marks.py`, at lowercase height, 14-36px) so those marks draw instead of a missing-glyph box. A glyph cannot see the letter under it, so capitals and circumflex vowels (A + U+0301, o with circumflex + U+0301) show the mark too low. The proper fix is converting the text to NFC (precomposed) in the phone app before it is sent to the watch.
+
+### Experimental: glyph routing patch (`--route-glyphs-to-base`)
+
+With any language pack installed the stock firmware looks up codepoints above U+02AF only in the pack, so another
+language's pack (or an old Vietnamese one) turns the Vietnamese letters and tone marks that are merged into the base
+fonts into boxes. `fw_patch.py` changes three immediates in the firmware's codepoint routing (no code is moved) so
+U+0300-036F and U+1E00-1EFF are always drawn from the base fonts. It is verified by `verify_pbz.py` but has **not
+been tested on a watch yet**; the CI does not use it by default.
