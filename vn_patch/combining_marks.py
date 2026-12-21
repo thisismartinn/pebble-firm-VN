@@ -16,6 +16,10 @@ UPPER = {0x300: (0xC0, 0x41), 0x301: (0xC1, 0x41), 0x302: (0xC2, 0x41), 0x303: (
          0x306: (0x102, 0x41), 0x309: (0x1EA2, 0x41), 0x323: (0x1EA0, 0x41), 0x31B: (0x1A0, 0x4F)}
 
 
+ABOVE = {0x300, 0x301, 0x302, 0x303, 0x306, 0x309}
+BELOW = {0x323}
+
+
 def derive(font, variant="lower", shift=None, dy=0):
     """-> {codepoint: record}; `font` must hold the accented letters (stock font merged with the extension)."""
     table = LOWER if variant == "lower" else UPPER
@@ -27,6 +31,12 @@ def derive(font, variant="lower", shift=None, dy=0):
         a, _ = decode_glyph(font.glyphs[acc])
         p, _ = decode_glyph(font.glyphs[plain])
         mark = a - p
+        if cp in ABOVE:
+            top = min(y for _, y in p)
+            mark = {(x, y) for x, y in mark if y < top}
+        elif cp in BELOW:
+            bot = max(y for _, y in p)
+            mark = {(x, y) for x, y in mark if y > bot}
         if not mark:
             continue
         # a mark of the dotted/horn kind may touch the letter; keep it as cut out

@@ -121,10 +121,26 @@ def main():
                 if lookup(o, cp) is not None and lookup(d, cp) is None]
         cm = info.get("combining_marks", {"max_height": 36, "tones_only": False})
         want = combining_marks.TONES if cm["tones_only"] else combining_marks.CODEPOINTS
-        if d[1] in (14, 18, 24, 28, 36) and d[1] <= cm["max_height"] and not partial and d[7] != 4:
-            check(all(lookup(d, cp) is not None and decode_glyph(lookup(d, cp))[1] == 0 and decode_glyph(lookup(d, cp))[0]
-                      for cp in want),
-                  "resource %d: combining marks present with zero advance" % rid)
+        if d[1] in (14, 18, 24, 28, 36) and d[1] <= cm["max_height"] and not partial:
+            a_px, _ = decode_glyph(lookup(d, ord("a")))
+            a_top, a_bot = min(y for _, y in a_px), max(y for _, y in a_px)
+            marks_ok = True
+            for cp in want:
+                rec = lookup(d, cp)
+                if rec is None:
+                    marks_ok = False
+                    break
+                mpx, madv = decode_glyph(rec)
+                if madv != 0 or not mpx:
+                    marks_ok = False
+                    break
+                if cp in combining_marks.ABOVE and any(y >= a_top for _, y in mpx):
+                    marks_ok = False
+                    break
+                if cp in combining_marks.BELOW and any(y <= a_bot for _, y in mpx):
+                    marks_ok = False
+                    break
+            check(marks_ok, "resource %d: combining marks present with zero advance and clean cutout" % rid)
         if d[1] in (14, 18, 24, 28) and not partial:
             check(lookup(d, 0x128) == lookup(o, 0x128), "resource %d: Ĩ is the stock glyph (complete tilde)" % rid)
             for cp in hook_style.HOOK_GLYPHS:
