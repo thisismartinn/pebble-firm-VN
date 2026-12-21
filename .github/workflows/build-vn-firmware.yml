@@ -13,9 +13,20 @@ on:
       - "stock/**"
       - ".github/workflows/build-vn-firmware.yml"
   workflow_dispatch:
+    inputs:
+      draft_release_tag:
+        description: "If set, create or update this draft release and upload .pbz + .pbl assets"
+        required: false
+        default: ""
+        type: string
+      release_title:
+        description: "Draft release title (used when creating a new draft)"
+        required: false
+        default: "4.4.3-rbl-vn: Vietnamese without a language pack"
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-and-verify:
@@ -60,6 +71,18 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Build and verify language pack
+        run: |
+          python3 vn_patch/build_lang_pack.py \
+            --patcher-dir /tmp/legacy-firmware-patcher \
+            --pbl /tmp/pbl/vi-VN_v19.pbl \
+            --stock-pbz stock/Pebble-4.4.3-rbl-snowy_dvt.pbz \
+            dist/vi-VN_v20.pbl
+          python3 vn_patch/verify_lang_pack.py \
+            --patcher-dir /tmp/legacy-firmware-patcher \
+            /tmp/pbl/vi-VN_v19.pbl \
+            dist/vi-VN_v20.pbl
+
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -67,3 +90,25 @@ jobs:
           path: |
             dist/Pebble-4.4.3-rbl-vn-*.pbz
             dist/Pebble-4.4.3-rbl-vn-*.pbz.json
+            dist/vi-VN_v20.pbl
+
+      - name: Upload assets to draft release
+        if: github.event_name == 'workflow_dispatch' && inputs.draft_release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.draft_release_tag }}"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+              dist/Pebble-4.4.3-rbl-vn-*.pbz \
+              dist/vi-VN_v20.pbl
+          else
+            gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.ref_name }}" \
+              --draft \
+              --title "${{ inputs.release_title }}" \
+              --notes-file vn_patch/RELEASE_NOTES_route.md \
+              dist/Pebble-4.4.3-rbl-vn-*.pbz \
+              dist/vi-VN_v20.pbl
+          fi
