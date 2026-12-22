@@ -117,6 +117,69 @@ def stroke_width(font):
     return len({x for x, _ in px})
 
 
+LOWER_CIRC_BASE_28R = {
+    "â": "a", "ầ": "a", "ấ": "a", "ẩ": "a", "ẫ": "a", "ậ": "a",
+    "ê": "e", "ề": "e", "ế": "e", "ể": "e", "ễ": "e", "ệ": "e",
+    "ô": "o", "ồ": "o", "ố": "o", "ổ": "o", "ỗ": "o", "ộ": "o",
+}
+LOWER_CIRC_GA_28R = set("ầấềếồố")
+LOWER_OTHER_GA_28R = {
+    "à": "a", "á": "a", "è": "e", "é": "e", "ì": "ı", "í": "ı",
+    "ò": "o", "ó": "o", "ù": "u", "ú": "u", "ỳ": "y", "ý": "y",
+    "ờ": "ơ", "ớ": "ơ", "ừ": "ư", "ứ": "ư",
+    "ằ": "ă", "ắ": "ă",
+}
+UPPER_GA_28R = {
+    "À": "A", "Á": "A", "È": "E", "É": "E", "Ì": "I", "Í": "I",
+    "Ò": "O", "Ó": "O", "Ù": "U", "Ú": "U", "Ỳ": "Y", "Ý": "Y",
+    "Ờ": "Ơ", "Ớ": "Ơ", "Ừ": "Ư", "Ứ": "Ư",
+    "Ầ": "Â", "Ề": "Ê", "Ồ": "Ô", "Ằ": "Ă",
+}
+LOWERED_28R = {ord(c) for c in LOWER_CIRC_BASE_28R} | {ord(c) for c in LOWER_OTHER_GA_28R} | {ord(c) for c in UPPER_GA_28R} | {ord("Ắ")}
+
+
+def restyle_28r_marks(font):
+    """Lower 28R (regular) lowercase circumflex by 1px, grave/acute by 1px (2px on ầ/ấ/ề/ế/ồ/ố for 1px gap above ^),
+    and tuck Ắ acute (+2px right, +1px down) inside the breve bowl symmetrically with Ằ."""
+    out = {}
+    for ch, base_c in LOWER_CIRC_BASE_28R.items():
+        cp = ord(ch)
+        if cp not in font.glyphs or ord(base_c) not in font.glyphs:
+            continue
+        px, adv = decode_glyph(font.glyphs[cp])
+        bpx, _ = decode_glyph(font.glyphs[ord(base_c)])
+        btop = min(y for _, y in bpx)
+        body = {p for p in px if p[1] >= btop}
+        above = {p for p in px if p[1] < btop}
+        if ch in LOWER_CIRC_GA_28R:
+            circ = {(x, y + 1) for x, y in above if y >= 7}
+            tone = {(x, y + 2) for x, y in above if y < 7}
+            new_px = body | circ | tone
+        else:
+            new_px = body | {(x, y + 1) for x, y in above}
+        out[cp] = encode_glyph(new_px, adv)
+    for table in (LOWER_OTHER_GA_28R, UPPER_GA_28R):
+        for ch, base_c in table.items():
+            cp = ord(ch)
+            if cp not in font.glyphs or ord(base_c) not in font.glyphs:
+                continue
+            px, adv = decode_glyph(font.glyphs[cp])
+            bpx, _ = decode_glyph(font.glyphs[ord(base_c)])
+            btop = min(y for _, y in bpx)
+            body = {p for p in px if p[1] >= btop}
+            mark = {(x, y + 1) for x, y in px if y < btop}
+            out[cp] = encode_glyph(body | mark, adv)
+    if ord("Ắ") in font.glyphs and ord("Ă") in font.glyphs:
+        px, adv = decode_glyph(font.glyphs[ord("Ắ")])
+        bpx, _ = decode_glyph(font.glyphs[ord("Ă")])
+        btop = min(y for _, y in bpx)
+        body = {p for p in px if p[1] >= btop}
+        mark = {(x + 2, y + 1) for x, y in px if y < btop}
+        merged = body | mark
+        out[ord("Ắ")] = encode_glyph(merged, max(adv, max(x for x, _ in merged) + 1))
+    return out
+
+
 def apply_28(font, stock):
     """Capital tone-mark placement and the "?" hook for a 28px extended font.  `font` needs the stock letters (see
     NEEDED) next to the Vietnamese glyphs; `stock` supplies any that are missing.  Returns the changed codepoints."""
@@ -124,12 +187,15 @@ def apply_28(font, stock):
     added = [cp for cp in NEEDED if cp not in font.glyphs and cp in stock.glyphs]
     for cp in added:
         font.glyphs[cp] = stock.glyphs[cp]
-    w = min(stroke_width(font), 2)
+    sw = stroke_width(font)
+    w = min(sw, 2)
     changes = CM.restyle(font)
     font.glyphs.update(changes)
     hooks = replace_hooks(font, SHAPES[w], SHAPES3[w])
     font.glyphs.update(hooks)
-    return added, set(changes) | set(hooks)
+    r28 = restyle_28r_marks(font) if sw == 2 else {}
+    font.glyphs.update(r28)
+    return added, set(changes) | set(hooks) | set(r28)
 
 
 def apply_hooks(font, stock):

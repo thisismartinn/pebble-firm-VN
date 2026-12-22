@@ -51,7 +51,7 @@ def main():
             allowed = {0x1EF5, 0x128} | set(hook_style.HOOK_GLYPHS) | set(hook_style.I_HOOK)
             allowed |= set(combining_marks.CODEPOINTS)
             if o.max_height == 28:
-                allowed |= {cp for f in capital_marks.FAMILIES for cp in f[2].values()}
+                allowed |= {cp for f in capital_marks.FAMILIES for cp in f[2].values()} | hook_shape.LOWERED_28R
             if o.max_height == 36:
                 allowed |= compose_vn.WANTED
             check(set(diff) <= allowed, "slot %d: only U+1EF5, U+0128 and the hook glyphs differ" % (i + 1))
