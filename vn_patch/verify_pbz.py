@@ -148,15 +148,38 @@ def main():
                 top = min(y for _, y in px); bar = max(x for x, y in px if y == top)
                 if d[1] == 28:
                     check(hook_shape.hook_ok_28(px), "resource %d: %s has the isolated 28px \"?\" hook" % (rid, chr(cp)))
+                elif d[1] in (18, 24):
+                    check(hook_shape.hook_ok(px, d[1], cp), "resource %d: %s has the %dpx \"?\" hook" % (rid, chr(cp), d[1]))
                 else:
                     check(not any(y == top + 1 and x > bar for x, y in px), "resource %d: %s has no pixel sticking out of its hook" % (rid, chr(cp)))
-        if d[1] in (14, 18, 24, 28) and not partial:
+        if d[1] in (14, 18, 24, 28, 36) and not partial:
             for cp, stem in ((0x1EC9, 0x131), (0x1EC8, ord("I"))):
                 sp, _ = decode_glyph(lookup(d, stem)); gp, _ = decode_glyph(lookup(d, cp))
                 top = min(y for _, y in sp)
-                body = {p for p in gp if p[1] >= top}
-                ext = lambda px: (min(x for x, _ in px), max(x for x, _ in px))
-                check(ext(body) == ext(sp), "resource %d: %s has the same stem as its base letter" % (rid, chr(cp)))
+                hook = hook_style._component(gp, min(p for p in gp if p[1] == min(y for _, y in gp)))
+                body_i = gp - hook
+                gap_i = min(y for _, y in body_i) - max(y for _, y in hook) - 1
+                check(gap_i == 1, "resource %d: %s has 1px blank row above stem (got %d)" % (rid, chr(cp), gap_i))
+                if d[1] in (14, 18, 24, 28):
+                    body = {p for p in gp if p[1] >= top}
+                    ext = lambda px: (min(x for x, _ in px), max(x for x, _ in px))
+                    check(ext(body) == ext(sp), "resource %d: %s has the same stem as its base letter" % (rid, chr(cp)))
+        if d[1] == 36 and not partial:
+            def comps8(px):
+                rem, out = set(px), 0
+                while rem:
+                    out += 1
+                    todo = [next(iter(rem))]
+                    while todo:
+                        p = todo.pop()
+                        if p in rem:
+                            rem.remove(p)
+                            todo.extend((p[0] + dx, p[1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (p[0] + dx, p[1] + dy) in rem)
+                return out
+            bad3 = [ch for ch in "ẤẾỐẦỀỒẰẮẲ" if comps8(decode_glyph(lookup(d, ord(ch)))[0]) < 3]
+            check(not bad3, "resource %d (36px): capital double marks have 3 separate components%s" % (rid, " (%s)" % "".join(bad3) if bad3 else ""))
+            low_bad = [ch for ch in "ấầếềốồ" if min(y for _, y in decode_glyph(lookup(d, ord(ch)))[0]) < 7]
+            check(not low_bad, "resource %d (36px): lowercase circ tones stay compact (min y >= 7)%s" % (rid, " (%s)" % "".join(low_bad) if low_bad else ""))
         if not partial:
             y, _ = decode_glyph(lookup(d, ord("y"))); dy, _ = decode_glyph(lookup(d, 0x1EF5))
             check(y <= dy, "resource %d: U+1EF5 contains the full letter y" % rid)

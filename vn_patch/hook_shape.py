@@ -32,6 +32,19 @@ BASE = {0x1EA3: 0x61, 0x1EA2: 0x41, 0x1EA9: 0xE2, 0x1EA8: 0xC2, 0x1EB3: 0x103, 0
 SHAPES3 = {1: bitmap([".##.", "#..#", "..#."]),
            2: bitmap([".###.", "##.##", "...##"])}
 
+SHAPES_24 = {
+    1: bitmap([".##.", "#..#", "..#.", ".#.."]),
+    2: bitmap([".##.", "#.##", "..##", ".#.."]),
+}
+SHAPES3_24 = {
+    1: bitmap([".##.", "#..#", "..#."]),
+    2: bitmap([".##.", "#.##", "..##"]),
+}
+SHAPES_18 = {
+    1: bitmap(["##.", "..#", ".#."]),
+    2: bitmap([".##.", "#.##", "..#."]),
+}
+
 
 def bb(px):
     xs, ys = [p[0] for p in px], [p[1] for p in px]
@@ -42,7 +55,7 @@ def shift(px, dx, dy):
     return {(x + dx, y + dy) for x, y in px}
 
 
-def replace_hooks(font, shape, shape3=None):
+def replace_hooks(font, shape, shape3=None, i_gap=1, circ_cap_shift=None, clamp_y0=False, lower_a_circ=False):
     """-> {codepoint: record} with the new "?" in every hook-above glyph (including ỉ / Ỉ).  The new mark keeps
     the horizontal centre and the bottom row of the old one."""
     out = {}
@@ -65,7 +78,20 @@ def replace_hooks(font, shape, shape3=None):
         new = settle(new)
         if shape3 and min(y for _, y in new) < 0:            # would stick out above the top row
             new = settle(shift(shape3, left - bb(shape3)[0], oy1 - bb(shape3)[3]))
-        out[cp] = encode_glyph(base | new, adv)
+        if clamp_y0 and min(y for _, y in new) < 0:
+            new = shift(new, 0, -min(y for _, y in new))
+            if any((x + dx, y + dy) in base for x, y in new for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))):
+                cand = shift(new, -1, 0)
+                if min(x for x, _ in cand) >= 0 and not any((x + dx, y + dy) in base for x, y in cand for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))):
+                    new = cand
+        if circ_cap_shift is not None and cp in (0x1EA8, 0x1EC2, 0x1ED4):   # Ẩ, Ể, Ổ
+            new = shift(new, circ_cap_shift[0], circ_cap_shift[1])
+        if lower_a_circ and cp == 0x1EA8 and ord("A") in font.glyphs:
+            apx, _ = decode_glyph(font.glyphs[ord("A")])
+            circ = base - apx
+            base = apx | shift(circ, 0, 1)
+        merged = base | new
+        out[cp] = encode_glyph(merged, max(adv, bb(merged)[2] + 1))
     for cp, stem in H.I_HOOK.items():
         sp, sadv = decode_glyph(font.glyphs[stem]); gp, gadv = decode_glyph(font.glyphs[cp])
         top = min(y for _, y in sp)
@@ -73,11 +99,13 @@ def replace_hooks(font, shape, shape3=None):
         hy = min(y for _, y in above)
         seed = min(p for p in above if p[1] == hy)
         hook = H._component(above, seed)
-        hx0, hy0, hx1, hy1 = bb(hook)
+        body = gp - hook
+        body_top = min(y for _, y in body)
+        target_bottom = body_top - 1 - i_gap
         sx0, sy0, sx1, sy1 = bb(shape)
         centre = (min(x for x, _ in sp) + max(x for x, _ in sp)) // 2 + (1 if cp == 0x1EC8 else 0)
-        new = shift(shape, centre - (sx1 - sx0) // 2 - sx0, hy1 - sy1)
-        out[cp] = encode_glyph((gp - hook) | new, max(sadv, gadv, bb(new)[2] + 1))
+        new = shift(shape, centre - (sx1 - sx0) // 2 - sx0, target_bottom - sy1)
+        out[cp] = encode_glyph(body | new, max(sadv, gadv, bb(new)[2] + 1))
     return out
 
 
@@ -104,6 +132,27 @@ def apply_28(font, stock):
     return added, set(changes) | set(hooks)
 
 
+def apply_hooks(font, stock):
+    """Apply hook-above "?" shapes for 18px, 24px, and 28px extended fonts."""
+    if font.max_height == 28:
+        return apply_28(font, stock)
+    added = [cp for cp in NEEDED if cp not in font.glyphs and cp in stock.glyphs]
+    for cp in added:
+        font.glyphs[cp] = stock.glyphs[cp]
+    w = min(stroke_width(font), 2)
+    if font.max_height == 24:
+        hooks = replace_hooks(font, SHAPES_24[w], SHAPES3_24[w], i_gap=1,
+                              circ_cap_shift=(1, 1), lower_a_circ=(w == 1))
+    elif font.max_height == 18:
+        hooks = replace_hooks(font, SHAPES_18[w], None, i_gap=1,
+                              circ_cap_shift=(1, 1) if w == 1 else None,
+                              clamp_y0=True, lower_a_circ=(w == 1))
+    else:
+        return added, set()
+    font.glyphs.update(hooks)
+    return added, set(hooks)
+
+
 def hook_ok_28(px):
     """True when the topmost 8-connected component of a 28px hook glyph is exactly one of the "?" shapes, i.e. it
     does not touch the circumflex / breve / letter below it, and nothing is above row 0."""
@@ -120,3 +169,33 @@ def hook_ok_28(px):
     x0, y0, _, _ = bb(comp)
     norm = shift(comp, -x0, -y0)
     return any(norm == s for s in list(SHAPES.values()) + list(SHAPES3.values()))
+
+
+def hook_ok(px, height, cp=None):
+    """Validate hook-above glyph shapes for 18px, 24px, and 28px."""
+    if height == 28:
+        return hook_ok_28(px)
+    if not px or min(y for _, y in px) < 0:
+        return False
+    if height == 24:
+        allowed = list(SHAPES_24.values()) + list(SHAPES3_24.values())
+    elif height == 18:
+        allowed = list(SHAPES_18.values())
+    else:
+        return False
+    top = min(y for _, y in px)
+    top_xs = {x for x, y in px if y == top}
+    for s in allowed:
+        s_top_xs = {x for x, y in s if y == 0}
+        x0 = min(top_xs) - min(s_top_xs)
+        placed = shift(s, x0, top)
+        if not (placed <= px):
+            continue
+        rest = px - placed
+        # All pixels on row `top` belong to the hook, and no pixel of `rest` is 4-adjacent to `placed`.
+        if any(y == top for _, y in rest):
+            continue
+        if any((x + dx, y + dy) in rest for x, y in placed for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))):
+            continue
+        return True
+    return False

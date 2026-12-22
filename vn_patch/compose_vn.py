@@ -92,6 +92,15 @@ class Composer:
         for tone, lo, up in (("grave", "à", "À"), ("acute", "á", "Á"), ("tilde", "ã", "Ã")):
             self.marks[tone, False] = shift(above(lo, "a"), -lc, 0)
             self.marks[tone, True] = shift(above(up, "A"), -uc, 0)
+        if self.kind == "36":
+            # Clean the extra bump pixel on legacy 4.4.3-rbl uppercase acute (Á) and grave (À)
+            # (no-op when built on top of Core Devices' already-clean GOTHIC_36.pbf)
+            mx0, my0, _, _ = bbox(self.marks["acute", True])
+            if sum(1 for x, y in self.marks["acute", True] if y == my0 + 3) >= 4:
+                self.marks["acute", True] -= {(mx0 + 4, my0 + 3)}
+            mx0, my0, _, _ = bbox(self.marks["grave", True])
+            if sum(1 for x, y in self.marks["grave", True] if y == my0 + 2) >= 4:
+                self.marks["grave", True] -= {(mx0 + 4, my0 + 2)}
         if self.kind == "09":
             # the 09 font squashes accented capitals to x-height and overlaps their marks, so only one
             # row of a capital's mark lies above the letter; the lowercase marks are complete
@@ -108,7 +117,7 @@ class Composer:
         m = self.marks[tone, upper]
         return shift(m, 0, -bbox(m)[1])
 
-    def stacked(self, base, tone, upper, own_mark, mark_kind=None):
+    def stacked(self, base, tone, upper, own_mark, mark_kind=None, is_i=False):
         """base pixels + tone mark above (stacked when there is room, beside the base's own mark otherwise)."""
         if self.kind in ("36", "36b") and upper and mark_kind in ("circ", "breve"):
             placed = self.stack36(base, tone, mark_kind)
@@ -120,7 +129,14 @@ class Composer:
         mh = bbox(m)[3] + 1
         x0, y0, x1, y1 = bbox(base)
         cx = self.centre(base)
-        gap = 1 if self.kind == "09" else 2 if self.kind == "36b" else 1
+        if self.kind == "09":
+            gap = 1
+        elif self.kind == "36b" and tone == "hook" and is_i:
+            gap = 1
+        elif self.kind == "36b":
+            gap = 2
+        else:
+            gap = 1
         if y0 - mh - gap >= 0:
             return base | shift(m, cx, y0 - mh - gap)
         if y0 - mh >= 0 and not own_mark:
@@ -149,24 +165,90 @@ class Composer:
         own = {p for p in base if p[1] < cap_top - 1}
         if not own:
             return None
+        if self.kind == "36" and mark_kind == "breve":
+            return None                                       # the regular breve glyphs already have 3 components
+        if mark_kind == "circ":
+            # Lower circumflex by 1px (y=7..12, still leaves 1px blank row y=13 above A/E/O)
+            # so acute/grave/hook/tilde all get clean separation with a uniform circumflex baseline.
+            base = (base - own) | shift(own, 0, 1)
+            own = shift(own, 0, 1)
         ox0, oy0, ox1, oy1 = bbox(own)
         apex = {x for x, y in own if y == oy0}
         m = self.mark(tone, True)
-        if self.kind == "36" and (tone == "tilde" or mark_kind == "breve"):
-            return None                                       # the regular font was already right
         if tone == "tilde" and self.kind == "36b" and self.BOLD_TILDE_VARIANT == "B":
             rows = sorted({y for _, y in m})
             m = {(x, y - (1 if y > rows[1] else 0)) for x, y in m if y != rows[1]}   # drop one duplicated row
+        if self.kind == "36b" and mark_kind == "breve":
+            # Lower breve by 1px (y=7..12, leaves 1px blank row y=13 above A) so tones get a 1px blank gap.
+            base = (base - own) | shift(own, 0, 1)
+            own = shift(own, 0, 1)
+            ox0, oy0, ox1, oy1 = bbox(own)
+            if tone == "hook":
+                # Drop one redundant stem row from the 7-row 36b hook -> 6 rows (y=0..5).
+                rows = sorted({y for _, y in m})
+                drop_r = rows[-2]
+                m = {(x, y - (1 if y > drop_r else 0)) for x, y in m if y != drop_r}
         mm = bbox(m); mw = mm[2] - mm[0] + 1; mh = mm[3] - mm[1] + 1
         cx = (min(apex) + max(apex)) // 2 if mark_kind == "circ" else (ox0 + ox1) // 2
         if tone == "tilde" or mark_kind == "breve":
-            gap = 1 if (tone == "tilde" and self.BOLD_TILDE_VARIANT == "B") else 0
+            gap = 1 if (tone == "tilde" and self.BOLD_TILDE_VARIANT == "B") or (self.kind == "36b" and mark_kind == "breve") or (self.kind == "36" and mark_kind == "circ" and tone == "tilde") else 0
             y = max(0, oy0 - mh - gap)
             left = cx - mw // 2
         else:
-            y = max(0, oy0 - mh)                              # bottom row touches the row above the apex
+            if mark_kind == "circ" and tone == "grave":
+                y = max(0, oy0 - mh)
+            elif mark_kind == "circ":
+                y = max(0, oy0 - mh - 1)
+            else:
+                y = max(0, oy0 - mh)
             left = (max(apex) if tone == "grave" else max(apex) + 1)
         return base | shift(m, left - mm[0], y - mm[1])
+
+    def stack36_lower_circ(self, base, tone, adv):
+        """Lowercase circumflex + tone at 36px: lower ^ by 1px (y=13..18, 1px blank row above a/e/o) and
+        tuck acute/grave beside its right slope (matching uppercase) so words like 'Số' don't collide with the line above."""
+        x_top = bbox(self.px("a"))[1]
+        own = {p for p in base if p[1] < x_top}
+        if not own:
+            return self.stacked(base, tone, False, True, "circ"), adv
+        own1 = shift(own, 0, 1)
+        base1 = (base - own) | own1
+        ox0, oy0, ox1, oy1 = bbox(own1)
+        apex = {x for x, y in own1 if y == oy0}
+        m = self.mark(tone, False)
+        mm = bbox(m); mw = mm[2] - mm[0] + 1; mh = mm[3] - mm[1] + 1
+        if tone in ("acute", "grave"):
+            y_m = oy0 - mh + 1
+            left = max(apex) if tone == "grave" else max(apex) + 1
+            while True:
+                mp = shift(m, left - mm[0], y_m - mm[1])
+                if not any((x + dx, y + dy) in own1 for x, y in mp for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                    break
+                left += 1
+            px = base1 | mp
+        elif tone == "hook":
+            y_m = oy0 - mh
+            left = max(apex) + 1
+            while True:
+                mp = shift(m, left - mm[0], y_m - mm[1])
+                if not any((x + dx, y + dy) in own1 for x, y in mp for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                    break
+                left += 1
+            px = base1 | mp
+        else:
+            cx = (min(apex) + max(apex)) // 2
+            dx_extra = 1 if (self.kind == "36" and tone == "tilde") else (2 if (self.kind == "36b" and tone == "tilde") else 0)
+            y_m = oy0 - mh - 1
+            px = base1 | shift(m, cx - mw // 2 - mm[0] + dx_extra, y_m - mm[1])
+        x0 = bbox(px)[0]
+        if x0 < 0:
+            grow = -x0
+            px = shift(px, grow, 0)
+            adv += grow
+        x1 = bbox(px)[2]
+        if x1 + 1 > adv:
+            adv = x1 + 1
+        return px, adv
 
     @staticmethod
     def open_diamond(px):
@@ -258,13 +340,32 @@ class Composer:
                     continue
                 else:
                     mk = "circ" if ch in "âêôÂÊÔ" else "breve" if ch in "ăĂ" else "horn"
-                    px = self.stacked(base, tone, upper, own, mk)
-                out[cp] = (px, adv)
+                    if self.kind in ("36", "36b") and not upper and mk == "circ":
+                        px, adv_c = self.stack36_lower_circ(base, tone, adv)
+                        out[cp] = (px, adv_c)
+                        continue
+                    px = self.stacked(base, tone, upper, own, mk, is_i=(ch in "ıI"))
+                out_adv = max(adv, bbox(px)[2] + 1)
+                out[cp] = (px, out_adv)
         return out
 
 
 # stock glyphs that exist but are wrong: the stock bold 36 draws U+0110 as D with a bar above it
 REPLACE = {"36b": {0x110, 0x111, 0x128, 0x129}}   # 0128/0129: stock tilde is wider than the letter and overhangs its neighbours
+
+
+def refresh_gothic_36(font):
+    """Overlay Core Devices' cleaner GOTHIC_36.pbf glyphs onto codepoints already present in `font`."""
+    cd_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gothic_36_cd.pbf")
+    if not os.path.exists(cd_path):
+        return 0
+    cd = Pbf(open(cd_path, "rb").read())
+    updated = 0
+    for cp in list(font.glyphs):
+        if cp in cd.glyphs and font.glyphs[cp] != cd.glyphs[cp]:
+            font.glyphs[cp] = cd.glyphs[cp]
+            updated += 1
+    return updated
 
 
 def compose(font, kind):

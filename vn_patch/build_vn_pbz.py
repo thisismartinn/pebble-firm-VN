@@ -216,8 +216,10 @@ def large_fonts(sys_res):
 
 def apply_large(sys_res, kind, j, combining=(36, None)):
     """Draw and merge the Vietnamese glyphs the stock font lacks (see compose_vn.py)."""
-    from compose_vn import compose
+    from compose_vn import compose, refresh_gothic_36
     f = Pbf(sys_res[j])
+    if kind == "36":
+        refresh_gothic_36(f)
     glyphs, _ = compose(f, kind)
     for cp, (px, adv) in glyphs.items():
         f.glyphs[cp] = encode_glyph(px, adv)
@@ -351,8 +353,8 @@ def main():
             changes = hook_style.restyle(base)
             base.glyphs.update(changes)
             restyled = len(changes)
-            if base.max_height == 28:
-                restyled += len(hook_shape.apply_28(base, base)[1])
+            if base.max_height in (18, 24, 28):
+                restyled += len(hook_shape.apply_hooks(base, base)[1])
             if base.max_height <= a.combining_max_height:
                 combining_marks.apply(base, base, combining_marks.TONES if a.combining_tones_only else None)
         out = base.serialize()

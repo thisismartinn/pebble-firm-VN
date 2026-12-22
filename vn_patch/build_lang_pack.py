@@ -60,7 +60,7 @@ def main():
     sys.path.insert(0, a.patcher_dir)
     from stm32_crc import crc32
     from verifpack import verif_pbpack
-    from compose_vn import compose
+    from compose_vn import compose, refresh_gothic_36
 
     extra, res = read_pack(a.pbl, crc32)
     sys_res = verif_pbpack(io.BytesIO(zipfile.ZipFile(a.stock_pbz).read("system_resources.pbpack")), quiet=True)
@@ -85,10 +85,10 @@ def main():
         changes = hook_style.restyle(font)
         font.glyphs.update(changes)
         fixed_hook = fixed_hook or bool(changes)
-        if font.max_height == 28:
-            more, ch28 = hook_shape.apply_28(font, base)
+        if font.max_height in (18, 24, 28):
+            more, ch_h = hook_shape.apply_hooks(font, base)
             refs = refs + tuple(more)
-            fixed_hook = fixed_hook or bool(ch28)
+            fixed_hook = fixed_hook or bool(ch_h)
         fixed_hook = bool(combining_marks.apply(font, base)) or fixed_hook
         for ref in refs:
             if ref not in ext.glyphs:                            # not part of the pack
@@ -112,6 +112,8 @@ def main():
             larges["36b" if max(x for x, _ in px) - min(x for x, _ in px) >= 3 else "36"] = f
     for slot, kind in ((SLOT_36, "36"), (SLOT_36B, "36b")):
         stock = larges[kind]
+        if kind == "36":
+            refresh_gothic_36(stock)
         composed, _ = compose(stock, kind)
         font = Pbf(res[7])
         font.max_height = 36

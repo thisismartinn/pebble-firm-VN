@@ -39,8 +39,10 @@ def derive(font, variant="lower", shift=None, dy=0):
             mark = {(x, y) for x, y in mark if y > bot}
         if not mark:
             continue
+        # stock GOTHIC_18_BOLD ã is hinted 1px left of a; nudge U+0303 +1px right to centre over a/e/o/u
+        dx = 1 if (variant == "lower" and cp == 0x303 and font.max_height == 18 and adv == 8) else 0
         # a mark of the dotted/horn kind may touch the letter; keep it as cut out
-        out[cp] = encode_glyph({(x - adv, y - dy) for x, y in mark}, 0)
+        out[cp] = encode_glyph({(x - adv + dx, y - dy) for x, y in mark}, 0)
     return out
 
 
